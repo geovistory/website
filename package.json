@@ -1,6 +1,6 @@
 {
   "name": "website",
-  "version": "1.49.1-pr-83.1",
+  "version": "1.50.0",
   "private": true,
   "engines": {
     "npm": ">=7.0.0",
