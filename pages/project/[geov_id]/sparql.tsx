@@ -31,7 +31,7 @@ const ProjectSparqlPage: NextPage<ProjectSparqlProps> = (props) => {
     const endpointUrl =
         props.params.sparqlURL ||
         `https://sparql.geovistory.org/api_v1_project_${geovID}`;
-    const persistenceKey = `geovistory_project_sparql_tabs_${geovID}_v4`;
+    const persistenceKey = `geovistory_project_sparql_tabs_${geovID}_v5`;
 
     useEffect(() => {
         if (!containerRef.current) return;
@@ -143,10 +143,6 @@ LIMIT 10`,
             if (containerRef.current && !containerRef.current.hasChildNodes()) {
                 Yasgui.Yasr.registerPlugin('Graph', GraphPlugin);
 
-                const hasSavedSession = Object.keys(localStorage).some((key) =>
-                    key.includes(persistenceKey)
-                );
-
                 const yasgui = new Yasgui(containerRef.current, {
                     requestConfig: {
                         endpoint: endpointUrl,
@@ -160,25 +156,34 @@ LIMIT 10`,
                     themeManager.setTheme('light');
                 }
 
-                if (!hasSavedSession) {
-                    const firstTab = yasgui.getTab();
-                    if (firstTab && defaultTabs.length > 0) {
-                        firstTab.setName(defaultTabs[0].name);
-                        firstTab.setEndpoint(defaultTabs[0].sparqlEndpoint ?? endpointUrl);
-                        firstTab.setQuery(defaultTabs[0].query);
-                    }
+                // Yasgui restores whatever session the visitor already has in
+                // localStorage. Instead of discarding it, only add the default tabs
+                // that are missing from the current session (matched by tab name).
+                const openTabs = (): any[] =>
+                    Object.values((yasgui as any)._tabs || {});
 
-                    for (let i = 1; i < defaultTabs.length; i++) {
-                        const tab = yasgui.addTab(true);
-                        tab.setName(defaultTabs[i].name);
-                        tab.setEndpoint(defaultTabs[i].sparqlEndpoint ?? endpointUrl);
-                        tab.setQuery(defaultTabs[i].query);
-                    }
+                for (const defaultTab of defaultTabs) {
+                    if (!defaultTab.name) continue;
 
-                    if (firstTab) {
-                        yasgui.selectTabId(firstTab.getId());
-                    }
+                    if (openTabs().some((tab) => tab.getName() === defaultTab.name))
+                        continue;
+
+                    // Reuse an unnamed tab Yasgui may have auto-created, if any.
+                    const emptyTab = openTabs().find((tab) => !tab.getName());
+                    const tab = emptyTab || yasgui.addTab(true);
+
+                    tab.setName(defaultTab.name);
+                    tab.setEndpoint(defaultTab.sparqlEndpoint ?? endpointUrl);
+                    tab.setQuery(defaultTab.query);
                 }
+
+                // Drop a leftover unnamed tab, then make sure something is selected.
+                for (const tab of openTabs()) {
+                    if (!tab.getName()) tab.close();
+                }
+
+                const [firstOpenTab] = openTabs();
+                if (firstOpenTab) yasgui.selectTabId(firstOpenTab.getId());
             }
         });
     }, [geovID, props.queryTabs, endpointUrl, persistenceKey]);

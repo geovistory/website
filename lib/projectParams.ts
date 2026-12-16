@@ -671,6 +671,461 @@ WHERE {
 }
 LIMIT 10`,
             },
+            {
+                name: "Map: Number of Objects per Place",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "mapCircles",
+                query: `PREFIX core: <https://sdhss.org/ontology/core/>
+PREFIX crm:  <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX wdt:  <http://www.wikidata.org/prop/direct/>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+
+SELECT
+  (CONCAT(STR(?nomLieu), " — ", STR(?radius), " objets") AS ?label)
+  (?long AS ?lon) ?lat ?link
+  ("Geographical Place" AS ?type) ?radius
+WHERE {
+  {
+    SELECT ?lieu ?nomLieu ?wd
+           (SUM(xsd:integer(?nombre)) AS ?radius)
+    WHERE {
+      {
+        SELECT DISTINCT ?lieu ?nomLieu ?wd ?lot ?nombre
+        WHERE {
+          ?lieu a core:C13 ;
+                rdfs:label ?nomLieu ;
+                owl:sameAs ?identifiant .
+
+          FILTER(REGEX(
+            STR(?identifiant),
+            "^https?://www[.]wikidata[.]org/entity/Q[0-9]+$"
+          ))
+          BIND(IRI(STR(?identifiant)) AS ?wd)
+
+          ?conception a crm:E12 ;
+                      core:P6 ?lieu ;
+                      crm:P108 ?lot .
+
+          ?lot a core:C52 ;
+               core:P22/core:P35/crm:P90 ?nombre .
+
+          FILTER(REGEX(STR(?nombre), "^[0-9]+$"))
+        }
+      }
+    }
+    GROUP BY ?lieu ?nomLieu ?wd
+  }
+
+  SERVICE <https://query.wikidata.org/sparql> {
+    ?wd wdt:P625 ?coord .
+  }
+
+  FILTER(CONTAINS(STR(?coord), "Point("))
+  BIND(STRBEFORE(STRAFTER(STR(?coord), "Point("), ")") AS ?lonlat)
+  BIND(xsd:float(STRBEFORE(?lonlat, " ")) AS ?long)
+  BIND(xsd:float(STRAFTER(?lonlat, " ")) AS ?lat)
+  BIND(CONCAT(STR(?lieu), "?p=11200212") AS ?link)
+
+  FILTER(
+    BOUND(?lat) && BOUND(?long) &&
+    STR(?lat) != "NaN" && STR(?long) != "NaN" &&
+    ?lat >= -90 && ?lat <= 90 &&
+    ?long >= -180 && ?long <= 180
+  )
+}`,
+            },
+            {
+                name: "Sales and Sales Locations",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core: <https://sdhss.org/ontology/core/>
+PREFIX crm:  <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT ?vente ?lieu ?date
+       (COUNT(DISTINCT ?lot) AS ?nombreLots)
+WHERE {
+  ?ressourceVente a crm:E7 ;
+                  rdfs:label ?vente ;
+                  core:P6 ?ressourceLieu .
+
+  ?ressourceLieu a core:C13 ;
+                 rdfs:label ?lieu .
+
+  OPTIONAL { ?ressourceVente crm:P82a ?date . }
+
+  OPTIONAL {
+    ?miseEnVente a core:C46 ;
+                  core:P5 ?ressourceVente ;
+                  crm:P12 ?lot .
+    ?lot a core:C52 .
+  }
+}
+GROUP BY ?ressourceVente ?vente ?lieu ?date
+ORDER BY ?vente`,
+            },
+            {
+                name: "All Lots of a Sale",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core:   <https://sdhss.org/ontology/core/>
+PREFIX social: <https://sdhss.org/ontology/social-life-core/>
+PREFIX crm:    <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?vente ?lot ?numero ?description
+WHERE {
+  VALUES ?venteRecherche { "Vente Ayers (1889-03-11)" }
+
+  ?ressourceLot a core:C52 ;
+                rdfs:label ?lot ;
+                crm:P12 ?miseEnVente ;
+                social:P5 ?texte .
+
+  ?miseEnVente a core:C46 ;
+                core:P5 ?ressourceVente .
+
+  ?ressourceVente a crm:E7 ;
+                  rdfs:label ?vente .
+
+  ?texte a crm:E33 ;
+         crm:P190 ?description .
+
+  OPTIONAL { ?ressourceLot crm:P1 ?numero . }
+
+  FILTER(STR(?vente) = STR(?venteRecherche))
+}
+ORDER BY ?lot`,
+            },
+            {
+                name: "Free Search in Lots and Sales",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core:   <https://sdhss.org/ontology/core/>
+PREFIX hum:    <https://sdhss.org/ontology/human-activity/>
+PREFIX social: <https://sdhss.org/ontology/social-life-core/>
+PREFIX crm:    <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?vente ?lot ?numero ?description
+WHERE {
+  VALUES ?recherche { "Porcelaine" }
+
+  ?ressourceLot a core:C52 ;
+                rdfs:label ?lot ;
+                crm:P12 ?miseEnVente ;
+                social:P5 ?texte .
+
+  ?miseEnVente a core:C46 ;
+                core:P5 ?ressourceVente .
+
+  ?ressourceVente a crm:E7 ;
+                  rdfs:label ?vente .
+
+  ?texte a crm:E33 ;
+         crm:P190 ?description .
+
+  OPTIONAL { ?ressourceLot crm:P1 ?numero . }
+
+  FILTER(
+    CONTAINS(LCASE(STR(?description)), LCASE(STR(?recherche)))
+    ||
+    CONTAINS(LCASE(STR(?lot)), LCASE(STR(?recherche)))
+    ||
+    CONTAINS(LCASE(STR(?vente)), LCASE(STR(?recherche)))
+    ||
+    (
+      BOUND(?numero) &&
+      LCASE(STR(?numero)) = LCASE(STR(?recherche))
+    )
+    ||
+    EXISTS {
+      ?ressourceLot core:P66/rdfs:label ?typeObjet .
+      FILTER(CONTAINS(
+        LCASE(STR(?typeObjet)), LCASE(STR(?recherche))
+      ))
+    }
+    ||
+    EXISTS {
+      ?ressourceLot hum:P20/rdfs:label ?terme .
+      FILTER(CONTAINS(
+        LCASE(STR(?terme)), LCASE(STR(?recherche))
+      ))
+    }
+    ||
+    EXISTS {
+      ?ressourceVente core:P6/rdfs:label ?lieuVente .
+      FILTER(CONTAINS(
+        LCASE(STR(?lieuVente)), LCASE(STR(?recherche))
+      ))
+    }
+  )
+}
+ORDER BY ?vente ?lot
+LIMIT 100
+OFFSET 0`,
+            },
+            {
+                name: "List of Object Types",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core: <https://sdhss.org/ontology/core/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT ?type (COUNT(DISTINCT ?lot) AS ?nombreLots)
+WHERE {
+  ?lot a core:C52 ;
+       core:P66 ?terme .
+
+  ?terme a core:C4 ;
+         rdfs:label ?type .
+}
+GROUP BY ?type
+ORDER BY DESC(?nombreLots) ?type`,
+            },
+            {
+                name: "Lots of the Selected Type",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core:   <https://sdhss.org/ontology/core/>
+PREFIX social: <https://sdhss.org/ontology/social-life-core/>
+PREFIX crm:    <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?vente ?lot ?numero ?description
+WHERE {
+  VALUES ?typeRecherche { "Pendule" }
+
+  ?ressourceLot a core:C52 ;
+                rdfs:label ?lot ;
+                core:P66/rdfs:label ?typeObjet ;
+                crm:P12 ?miseEnVente ;
+                social:P5 ?texte .
+
+  ?miseEnVente a core:C46 ;
+                core:P5 ?ressourceVente .
+
+  ?ressourceVente a crm:E7 ;
+                  rdfs:label ?vente .
+
+  ?texte a crm:E33 ;
+         crm:P190 ?description .
+
+  OPTIONAL { ?ressourceLot crm:P1 ?numero . }
+
+  FILTER(LCASE(STR(?typeObjet)) = LCASE(STR(?typeRecherche)))
+}
+ORDER BY ?vente ?lot`,
+            },
+            {
+                name: "List of Materials",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core: <https://sdhss.org/ontology/core/>
+PREFIX hum:  <https://sdhss.org/ontology/human-activity/>
+PREFIX crm:  <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT ?materiau (COUNT(DISTINCT ?lot) AS ?nombreLots)
+WHERE {
+  ?lot a core:C52 ;
+       hum:P20 ?terme .
+
+  ?terme a core:C53 ;
+         crm:P3 "material" ;
+         rdfs:label ?materiau .
+}
+GROUP BY ?materiau
+ORDER BY DESC(?nombreLots) ?materiau`,
+            },
+            {
+                name: "Lots of the Selected Material",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core:   <https://sdhss.org/ontology/core/>
+PREFIX hum:    <https://sdhss.org/ontology/human-activity/>
+PREFIX social: <https://sdhss.org/ontology/social-life-core/>
+PREFIX crm:    <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?vente ?lot ?numero ?description
+WHERE {
+  VALUES ?materiauRecherche { "Bronze" }
+
+  ?ressourceLot a core:C52 ;
+                rdfs:label ?lot ;
+                hum:P20 ?terme ;
+                crm:P12 ?miseEnVente ;
+                social:P5 ?texte .
+
+  ?terme a core:C53 ;
+         crm:P3 "material" ;
+         rdfs:label ?materiau .
+
+  ?miseEnVente a core:C46 ;
+                core:P5 ?ressourceVente .
+
+  ?ressourceVente a crm:E7 ;
+                  rdfs:label ?vente .
+
+  ?texte a crm:E33 ;
+         crm:P190 ?description .
+
+  OPTIONAL { ?ressourceLot crm:P1 ?numero . }
+
+  FILTER(LCASE(STR(?materiau)) = LCASE(STR(?materiauRecherche)))
+}
+ORDER BY ?vente ?lot`,
+            },
+            {
+                name: "Lots by Type × Material",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core:   <https://sdhss.org/ontology/core/>
+PREFIX hum:    <https://sdhss.org/ontology/human-activity/>
+PREFIX social: <https://sdhss.org/ontology/social-life-core/>
+PREFIX crm:    <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?vente ?lot ?numero ?description
+WHERE {
+  VALUES ?typeRecherche { "Sculpture" }
+  VALUES ?materiauRecherche { "Bronze" }
+
+  ?ressourceLot a core:C52 ;
+                rdfs:label ?lot ;
+                core:P66/rdfs:label ?typeObjet ;
+                hum:P20 ?termeMateriau ;
+                crm:P12 ?miseEnVente ;
+                social:P5 ?texte .
+
+  ?termeMateriau a core:C53 ;
+                 crm:P3 "material" ;
+                 rdfs:label ?materiau .
+
+  ?miseEnVente a core:C46 ;
+                core:P5 ?ressourceVente .
+
+  ?ressourceVente a crm:E7 ;
+                  rdfs:label ?vente .
+
+  ?texte a crm:E33 ;
+         crm:P190 ?description .
+
+  OPTIONAL { ?ressourceLot crm:P1 ?numero . }
+
+  FILTER(LCASE(STR(?typeObjet)) = LCASE(STR(?typeRecherche)))
+  FILTER(LCASE(STR(?materiau)) = LCASE(STR(?materiauRecherche)))
+}
+ORDER BY ?vente ?lot`,
+            },
+            {
+                name: "List of Techniques",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core: <https://sdhss.org/ontology/core/>
+PREFIX hum:  <https://sdhss.org/ontology/human-activity/>
+PREFIX crm:  <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT ?technique (COUNT(DISTINCT ?lot) AS ?nombreLots)
+WHERE {
+  ?lot a core:C52 ;
+       hum:P20 ?terme .
+
+  ?terme a core:C53 ;
+         crm:P3 "technique" ;
+         rdfs:label ?technique .
+}
+GROUP BY ?technique
+ORDER BY DESC(?nombreLots) ?technique`,
+            },
+            {
+                name: "Lots of the Selected Technique",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core:   <https://sdhss.org/ontology/core/>
+PREFIX hum:    <https://sdhss.org/ontology/human-activity/>
+PREFIX social: <https://sdhss.org/ontology/social-life-core/>
+PREFIX crm:    <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?vente ?lot ?numero ?description
+WHERE {
+  VALUES ?techniqueRecherche { "Doré" }
+
+  ?ressourceLot a core:C52 ;
+                rdfs:label ?lot ;
+                hum:P20 ?terme ;
+                crm:P12 ?miseEnVente ;
+                social:P5 ?texte .
+
+  ?terme a core:C53 ;
+         crm:P3 "technique" ;
+         rdfs:label ?technique .
+
+  ?miseEnVente a core:C46 ;
+                core:P5 ?ressourceVente .
+
+  ?ressourceVente a crm:E7 ;
+                  rdfs:label ?vente .
+
+  ?texte a crm:E33 ;
+         crm:P190 ?description .
+
+  OPTIONAL { ?ressourceLot crm:P1 ?numero . }
+
+  FILTER(LCASE(STR(?technique)) = LCASE(STR(?techniqueRecherche)))
+}
+ORDER BY ?vente ?lot`,
+            },
+            {
+                name: "Lots by Material × Technique",
+                sparqlEndpoint: "https://sparql-gdb.geovistory.org/OBJECTive",
+                selectedPlugin: "table",
+                query: `PREFIX core:   <https://sdhss.org/ontology/core/>
+PREFIX hum:    <https://sdhss.org/ontology/human-activity/>
+PREFIX social: <https://sdhss.org/ontology/social-life-core/>
+PREFIX crm:    <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?vente ?lot ?numero ?description
+WHERE {
+  VALUES ?materiauRecherche { "Bronze" }
+  VALUES ?techniqueRecherche { "Doré" }
+
+  ?ressourceLot a core:C52 ;
+                rdfs:label ?lot ;
+                hum:P20 ?termeMateriau, ?termeTechnique ;
+                crm:P12 ?miseEnVente ;
+                social:P5 ?texte .
+
+  ?termeMateriau a core:C53 ;
+                 crm:P3 "material" ;
+                 rdfs:label ?materiau .
+
+  ?termeTechnique a core:C53 ;
+                  crm:P3 "technique" ;
+                  rdfs:label ?technique .
+
+  ?miseEnVente a core:C46 ;
+                core:P5 ?ressourceVente .
+
+  ?ressourceVente a crm:E7 ;
+                  rdfs:label ?vente .
+
+  ?texte a crm:E33 ;
+         crm:P190 ?description .
+
+  OPTIONAL { ?ressourceLot crm:P1 ?numero . }
+
+  FILTER(LCASE(STR(?materiau)) = LCASE(STR(?materiauRecherche)))
+  FILTER(LCASE(STR(?technique)) = LCASE(STR(?techniqueRecherche)))
+}
+ORDER BY ?vente ?lot`,
+            },
         ],
     },
     // Mapping Multifaith London, 1689-c.1740
